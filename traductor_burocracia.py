@@ -12,6 +12,7 @@ from PestanaFicha import PestanaFicha
 from PestanaExplicacion import PestanaExplicacion
 from PestanaChat import PestanaChat
 from PestanaBorrador import PestanaBorrador
+from ErroresLLM import ClaveAusente, detalle_error, invocar
 
 
 class FichaNotificacion(BaseModel):
@@ -31,6 +32,57 @@ class FichaNotificacion(BaseModel):
     urgencia: Literal["alta", "media", "baja"] = Field(description="Solo puede ser 'alta', 'media' o 'baja'")
 
 
+MODELOS = {
+    "OpenAI": ["gpt-4o-mini", "gpt-4o"],
+    "Google Gemini": ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"],
+    "DeepSeek": ["deepseek-v4-flash", "deepseek-v4-pro"],
+}
+
+VARIABLES_CLAVE = {
+    "OpenAI": ("OPENAI_API_KEY",),
+    "Google Gemini": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+    "DeepSeek": ("DEEPSEEK_API_KEY",),
+}
+
+
+def leer_clave(proveedor: str) -> str:
+    for variable in VARIABLES_CLAVE[proveedor]:
+        clave = os.getenv(variable, "").strip()
+        if clave:
+            return clave
+    return ""
+
+
+def obtener_llm(proveedor: str, modelo: str, temp: float):
+    clave = leer_clave(proveedor)
+    if not clave:
+        variables = " o ".join(VARIABLES_CLAVE[proveedor])
+        raise ClaveAusente(f"Configura {variables} para usar {proveedor}.")
+
+    if proveedor == "Google Gemini":
+        parametros = {"model": modelo, "google_api_key": clave, "timeout": 25, "max_retries": 1}
+        if modelo != "gemini-3.5-flash-lite":
+            parametros["temperature"] = temp
+        return ChatGoogleGenerativeAI(**parametros)
+
+    parametros = {"model": modelo, "api_key": clave, "temperature": temp, "timeout": 25, "max_retries": 0}
+    if proveedor == "DeepSeek":
+        parametros["base_url"] = "https://api.deepseek.com"
+    return ChatOpenAI(**parametros)
+
+
+def leer_texto(archivo, texto_pegado: str) -> str:
+    if archivo is None:
+        return texto_pegado.strip()
+
+    contenido = archivo.getvalue()
+    try:
+        texto = contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = contenido.decode("cp1252")
+    return texto.strip() or texto_pegado.strip()
+
+
 st.title("Traductor de Burocracia")
 st.markdown("Este es un chatbot enfocado para traducir un documento burocrático para facilitar su entendimiento")
 
@@ -39,36 +91,29 @@ st.info("⚠️ Herramienta orientativa: no sustituye el asesoramiento de un pro
 
 with st.sidebar:
     st.header("⚙️ Configuración")
+    proveedores = list(MODELOS)
+    proveedor_inicial = next((p for p in proveedores if leer_clave(p)), proveedores[0])
     proveedor = st.radio(
         label="Proveedor",
-        options=["OpenAI", "Google Gemini", "DeepSeek"],
-        index=2
+        options=proveedores,
+        index=proveedores.index(proveedor_inicial),
     )
 
-    # CAMBIO: "OpenAI" escrito igual que en la lista de arriba
-    if proveedor == "OpenAI":
-        modelos_disponibles = ["gpt-4o-mini", "gpt-4o"]
-    elif proveedor == "Google Gemini":
-        modelos_disponibles = ["gemini-2.5-flash", "gemini-2.5-pro"]
-    else:  # DeepSeek
-        # CAMBIO: modelos actuales de DeepSeek
-        modelos_disponibles = ["deepseek-v4-flash", "deepseek-v4-pro"]
-
-    modelo_seleccionado = st.selectbox(
-        label="Modelo",
-        options=modelos_disponibles,
-        index=0
-    )
+    modelo_seleccionado = st.selectbox("Modelo", MODELOS[proveedor])
+    temperatura_fija = modelo_seleccionado == "gemini-3.5-flash-lite"
 
     st.write("")
 
     temperatura = st.slider(
-        label="Temperatura (explicación y borrador)",
+        label="Temperatura (explicación, chat y borrador)",
         min_value=0.0,
         max_value=1.0,
         value=0.4,
-        step=0.1
+        step=0.1,
+        disabled=temperatura_fija,
     )
+    if temperatura_fija:
+        st.caption("Este modelo de Gemini usa una temperatura fija.")
 
     nivel_explicacion = st.selectbox(
         label="Nivel de explicación",
@@ -80,29 +125,12 @@ with st.sidebar:
         st.session_state.clear()
         st.rerun()
 
-
-def obtener_llm(proveedor: str, modelo: str, temp: float):
-    if proveedor == "OpenAI":
-        return ChatOpenAI(model=modelo, temperature=temp)
-
-    elif proveedor == "Google Gemini":
-        return ChatGoogleGenerativeAI(model=modelo, temperature=temp)
-
-    elif proveedor == "DeepSeek":
-        # DeepSeek usa el protocolo de OpenAI cambiando la URL base y la API Key
-        return ChatOpenAI(
-            model=modelo,
-            temperature=temp,
-            api_key=os.getenv("DEEPSEEK_API_KEY"),
-            base_url="https://api.deepseek.com"
-        )
-
-
 # MANTENER SESIÓN
 for clave, valor_inicial in {
     "documento": "",
     "ficha": None,
     "explicacion": "",
+    "error_explicacion": "",
     "nivel_usado": None,
     "historial": [],
     "borrador": "",
@@ -118,10 +146,12 @@ if st.session_state.ficha is None:
     texto_pegado = st.text_area("O pega aquí el texto de la notificación:", height=200)
 
     if st.button("🔍 Analizar notificación", type="primary"):
-        if archivo is not None:
-            texto = archivo.getvalue().decode("utf-8").strip()
-        else:
-            texto = texto_pegado.strip()
+        try:
+            texto = leer_texto(archivo, texto_pegado)
+        except UnicodeDecodeError:
+            st.error("No se ha podido leer el archivo.")
+            st.info("Guárdalo en UTF-8 o pega el texto de la notificación.")
+            st.stop()
 
         if not texto:
             st.warning("Sube un archivo o pega el texto antes de analizar.")
@@ -131,7 +161,14 @@ if st.session_state.ficha is None:
             with st.spinner("Extrayendo datos de la notificación..."):
                 llm_cero = obtener_llm(proveedor, modelo_seleccionado, temp=0.0)
                 prompt_ficha = ChatPromptTemplate.from_messages([
-                    ("system", "Extrae los datos de esta notificación. No inventes datos; si algo no aparece, déjalo en None."),
+                    ("system",
+                     "Extrae los datos de esta notificación sin inventar datos. "
+                     "Deja vacíos los campos opcionales que no se indiquen y usa 'No indicado' "
+                     "si falta un dato de texto obligatorio. "
+                     "Distingue el importe a pagar de otras cantidades mencionadas. "
+                     "Usa el plazo de la acción requerida o del pago como plazo principal. "
+                     "Si el plazo se expresa en días, rellena plazo_dias con ese número. "
+                     "Si solo se indica una fecha límite, escríbela en plazo_texto y deja plazo_dias vacío."),
                     ("human", "{doc}")
                 ])
                 # CAMBIO: method="function_calling" para que DeepSeek devuelva bien la ficha
@@ -139,11 +176,14 @@ if st.session_state.ficha is None:
                     FichaNotificacion, method="function_calling"
                 )
 
-                st.session_state.ficha = cadena_ficha.invoke({"doc": texto})
+                ficha = invocar(cadena_ficha, {"doc": texto})
+                if ficha is None:
+                    raise ValueError("El modelo no devolvió una ficha.")
+                st.session_state.ficha = ficha
                 st.session_state.documento = texto
-        except Exception as e:
+        except Exception as error:
             st.error("Error al analizar el documento con la IA.")
-            st.info(f"Detalle: {e}")
+            st.info(detalle_error(error))
             st.stop()
 
         # CAMBIO: st.rerun() fuera del try
@@ -157,7 +197,12 @@ if st.session_state.ficha is None:
 with st.expander("📄 Ver documento original"):
     st.text(st.session_state.documento)
 
-llm_actual = obtener_llm(proveedor, modelo_seleccionado, temperatura)
+try:
+    llm_actual = obtener_llm(proveedor, modelo_seleccionado, temperatura)
+except Exception as error:
+    llm_actual = None
+    st.error("El proveedor seleccionado no está disponible.")
+    st.info(detalle_error(error))
 
 tab1, tab2, tab3, tab4 = st.tabs([
     "📋 Ficha",

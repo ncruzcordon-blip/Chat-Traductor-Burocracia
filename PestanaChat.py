@@ -3,6 +3,8 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core.output_parsers import StrOutputParser
 
+from ErroresLLM import detalle_error, respuesta_en_streaming
+
 
 class PestanaChat:
 
@@ -22,9 +24,6 @@ class PestanaChat:
             ("human", "{pregunta}"),
         ])
 
-        # Cadena LCEL: plantilla -> modelo -> texto
-        cadena = prompt | llm | StrOutputParser()
-
         # Enseñamos los mensajes anteriores de la conversación
         for mensaje in st.session_state.historial:
             if isinstance(mensaje, HumanMessage):
@@ -35,10 +34,10 @@ class PestanaChat:
                     st.write(mensaje.content)
 
         # Caja para escribir la pregunta
-        pregunta = st.chat_input("Pregunta lo que quieras sobre la notificación")
+        pregunta = st.chat_input("Pregunta lo que quieras sobre la notificación", disabled=llm is None)
 
         # Si el usuario no ha escrito nada, no hacemos nada más
-        if not pregunta:
+        if not pregunta or llm is None:
             return
 
         # Mostramos la pregunta en pantalla
@@ -47,8 +46,9 @@ class PestanaChat:
 
         # Pedimos la respuesta y la mostramos mientras se escribe (streaming)
         try:
+            cadena = prompt | llm | StrOutputParser()
             with st.chat_message("assistant"):
-                respuesta = st.write_stream(cadena.stream({
+                respuesta = st.write_stream(respuesta_en_streaming(cadena, {
                     "documento": documento,
                     "ficha": ficha.model_dump_json(),
                     "historial": st.session_state.historial,
@@ -60,6 +60,6 @@ class PestanaChat:
             st.session_state.historial.append(HumanMessage(content=pregunta))
             st.session_state.historial.append(AIMessage(content=respuesta))
 
-        except Exception as e:
+        except Exception as error:
             st.error("No se ha podido responder a la pregunta.")
-            st.info(f"Detalle: {e}")
+            st.info(detalle_error(error))

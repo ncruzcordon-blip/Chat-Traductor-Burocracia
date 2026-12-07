@@ -1,0 +1,5 @@
+langchain==0.3.*
+langchain-openai==0.3.*
+langchain-google-genai==2.1.*
+pydantic>=2,<3
+streamlit>=1.40,<2
