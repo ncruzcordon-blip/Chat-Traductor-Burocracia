@@ -8,24 +8,19 @@ from ErroresLLM import detalle_error, respuesta_en_streaming
 class PestanaBorrador:
 
     def mostrar(self, documento, ficha, llm):
-        st.write("Rellena tus datos y genera un escrito para responder a la notificación.")
-
-        # Formulario: Streamlit no hace nada hasta que se pulsa el botón del final
+        # Formulario: no hace nada hasta pulsar el botón
         with st.form("formulario_borrador"):
-            tipo_escrito = st.selectbox(
-                "Tipo de escrito",
-                ["Alegaciones", "Solicitud de aplazamiento", "Solicitud de ampliación de plazo", "Recurso de reposición"],
-            )
-            nombre = st.text_input("Nombre y apellidos").strip()
+            tipo = st.selectbox("Tipo de escrito", ["Alegaciones", "Aplazamiento", "Ampliación de plazo"])
+            nombre = st.text_input("Nombre").strip()
             dni = st.text_input("DNI").strip()
             domicilio = st.text_input("Domicilio").strip()
-            motivos = st.text_area("Motivos (explica con tus palabras por qué presentas el escrito)").strip()
+            motivos = st.text_area("Motivos").strip()
+            # Si no hay modelo (por ejemplo, falta la clave), el botón se desactiva
+            generar = st.form_submit_button("Generar borrador", disabled=llm is None)
 
-            generar = st.form_submit_button("✍️ Generar borrador", disabled=llm is None)
-
-        # Si algún dato está vacío, ponemos un hueco entre corchetes para rellenarlo después
+        # Si un dato está vacío, se deja un hueco entre corchetes
         if not nombre:
-            nombre = "[NOMBRE Y APELLIDOS]"
+            nombre = "[NOMBRE]"
         if not dni:
             dni = "[DNI]"
         if not domicilio:
@@ -33,53 +28,37 @@ class PestanaBorrador:
         if not motivos:
             motivos = "[MOTIVOS]"
 
-        # Plantilla del borrador
         prompt = ChatPromptTemplate.from_messages([
             ("system",
-             "Redactas escritos formales dirigidos a la Administración española. "
-             "El escrito debe tener esta estructura: encabezado con los datos del interesado, "
-             "un apartado EXPONE con los hechos y los motivos, y un apartado SOLICITA con lo que se pide. "
-             "Cita la referencia del expediente si consta y usa [REFERENCIA] si falta. "
-             "Copia tal cual los textos entre corchetes, como [DNI], sin inventar esos datos. "
-             "Termina con lugar, fecha y firma como [LUGAR], [FECHA] y [FIRMA]."),
+             "Redacta un escrito formal para la Administración con dos apartados: "
+             "EXPONE y SOLICITA. Cita la referencia del expediente. "
+             "Deja tal cual los textos entre corchetes, como [DNI]."),
             ("human",
-             "Tipo de escrito: {tipo}\n"
-             "Nombre: {nombre}\n"
-             "DNI: {dni}\n"
-             "Domicilio: {domicilio}\n"
-             "Motivos: {motivos}\n\n"
-             "Datos de la notificación:\n{ficha}\n\n"
-             "Documento original:\n{documento}"),
+             "Tipo: {tipo}\nNombre: {nombre}\nDNI: {dni}\n"
+             "Domicilio: {domicilio}\nMotivos: {motivos}\n\n"
+             "Ficha:\n{ficha}\n\nDocumento:\n{documento}"),
         ])
 
-        # Solo llamamos al modelo cuando se pulsa el botón
+        # Solo se llama al modelo al pulsar el botón y si hay modelo
         if generar and llm is not None:
             try:
                 cadena = prompt | llm | StrOutputParser()
-                texto = st.write_stream(respuesta_en_streaming(cadena, {
-                    "tipo": tipo_escrito,
-                    "nombre": nombre,
-                    "dni": dni,
-                    "domicilio": domicilio,
-                    "motivos": motivos,
-                    "ficha": ficha.model_dump_json(),
-                    "documento": documento,
+                st.session_state["texto_borrador"] = st.write_stream(respuesta_en_streaming(cadena, {
+                    "tipo": tipo, "nombre": nombre, "dni": dni,
+                    "domicilio": domicilio, "motivos": motivos,
+                    "ficha": ficha.model_dump_json(), "documento": documento,
                 }))
-                # Guardamos el borrador para no perderlo al cambiar de pestaña
-                st.session_state.borrador = texto
-
-            except Exception as error:
+            except Exception as e:
                 st.error("No se ha podido generar el borrador.")
-                st.info(detalle_error(error))
+                st.info(detalle_error(e))
 
-        # Si ya hay un borrador guardado (y no lo acabamos de generar), lo enseñamos
-        elif st.session_state.borrador:
-            st.write(st.session_state.borrador)
+        # .get() devuelve "" si la clave no existe
+        texto = st.session_state.get("texto_borrador", "")
 
-        # Botón para descargar el borrador (mejora opcional M2)
-        if st.session_state.borrador:
-            st.download_button(
-                "⬇️ Descargar borrador",
-                data=st.session_state.borrador,
-                file_name="borrador.txt",
-            )
+        # Si ya había un borrador, se enseña sin volver a generarlo
+        if texto and not generar:
+            st.write(texto)
+
+        # Botón para descargarlo (mejora M2)
+        if texto:
+            st.download_button("Descargar borrador", texto, "borrador.txt")

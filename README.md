@@ -12,15 +12,19 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run traductor_burocracia.py
 ```
 
-Antes de analizar, configura la variable de entorno de tu proveedor. La barra lateral selecciona inicialmente un proveedor con clave. Puedes cambiarlo desde el selector.
+Antes de ejecutar la app, configura en la misma terminal la variable de entorno de tu proveedor (sustituye `tu-clave` por la tuya; nunca la escribas en el código):
+
+```powershell
+$env:DEEPSEEK_API_KEY = "tu-clave"
+```
 
 | Proveedor | Variable de entorno | Modelos de la app |
 | --- | --- | --- |
 | OpenAI | `OPENAI_API_KEY` | `gpt-4o-mini`, `gpt-4o` |
-| Google Gemini | `GOOGLE_API_KEY` o `GEMINI_API_KEY` | `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite` |
+| Google Gemini | `GOOGLE_API_KEY` | `gemini-2.5-flash`, `gemini-2.5-pro` |
 | DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-v4-flash`, `deepseek-v4-pro` |
 
-Gemini 3.1 Flash-Lite admite el deslizador de temperatura. Gemini 3.5 Flash-Lite usa la temperatura fija de Google y el control se desactiva al seleccionarlo.
+Si falta la clave del proveedor elegido, la app muestra un error controlado y se puede cambiar de proveedor en la barra lateral. La extracción de la ficha usa siempre temperatura 0; la explicación, el chat y el borrador usan la temperatura del deslizador.
 
 ## Notificaciones de prueba
 
@@ -32,19 +36,22 @@ Gemini 3.1 Flash-Lite admite el deslizador de temperatura. Gemini 3.5 Flash-Lite
 
 Los tres documentos son ficticios y proceden del Anexo A del enunciado.
 
-## Resultado de las pruebas
+## Proveedor y modelos probados
 
-En una instalación limpia de LangChain 0.3, `gemini-3.1-flash-lite` extrajo correctamente los datos esperados de las tres notificaciones y generó sus explicaciones. Con la multa se comprobó que el chat recuerda el contexto del pago reducido, se ciñe al documento y permite generar un borrador con la referencia, el marcador `[DNI]` y el enlace de descarga. También se verificó la extracción estructurada con `gemini-3.5-flash-lite` en una prueba aparte.
+| Proveedor | Modelo | Ficha correcta en las 3 notificaciones | Observaciones |
+| --- | --- | --- | --- |
+| DeepSeek | `deepseek-v4-flash` | Pendiente | Pendiente |
+| DeepSeek | `deepseek-v4-pro` | Pendiente | Pendiente |
 
-Las pruebas controladas cubrieron las entradas vacías, la lectura de UTF-8 y Windows-1252, el reinicio, los cambios de configuración, la ausencia de credenciales y los errores temporales del proveedor. Las llamadas reales de OpenAI y DeepSeek quedan pendientes de sus claves.
+Sin ninguna clave configurada se comprobó que la app muestra el error en la interfaz, sin traza de Python (prueba P8).
 
 ## Mejora opcional implementada
 
-La pestaña **Borrador de respuesta** permite descargar el escrito como `borrador.txt`.
+**M2:** la pestaña **Borrador de respuesta** permite descargar el escrito como `borrador.txt` con `st.download_button`.
 
 ## Salida estructurada (apartado 5.1)
 
-1. **¿Qué es Pydantic?** Valida datos según las anotaciones de tipos de una clase que hereda de `BaseModel`. El modelo de la app, `FichaNotificacion`, añade descripciones con `Field(description=...)` para explicar qué debe extraer el LLM en cada campo.
+1. **¿Qué es Pydantic?** Valida datos según las anotaciones de tipos de una clase que hereda de `BaseModel`. El modelo de la app, `CamposFicha`, añade descripciones con `Field(description=...)` para explicar qué debe extraer el LLM en cada campo.
 2. **¿Qué hace `with_structured_output(MiClase)`?** Devuelve un componente de LangChain que se puede encadenar con `|`. Con un esquema Pydantic, `invoke()` devuelve una instancia validada de la clase si la respuesta se ajusta al esquema.
 3. **¿Cómo se indica un campo opcional?** Por ejemplo, `referencia: str | None = None` acepta texto o `None` y usa `None` si se omite el campo.
 4. **¿Funciona igual con ambos proveedores?** La interfaz de LangChain es común a `ChatOpenAI` y `ChatGoogleGenerativeAI`. Los métodos de salida estructurada disponibles dependen del proveedor, el modelo y la versión de su integración. La app solicita `method="function_calling"` para la ficha.
