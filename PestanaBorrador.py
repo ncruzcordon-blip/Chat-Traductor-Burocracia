@@ -18,6 +18,7 @@ class PestanaBorrador:
             # Si no hay modelo (por ejemplo, falta la clave), el botón se desactiva
             generar = st.form_submit_button("Generar borrador", disabled=llm is None)
 
+
         # Si un dato está vacío, se deja un hueco entre corchetes
         if not nombre:
             nombre = "[NOMBRE]"
@@ -44,6 +45,7 @@ class PestanaBorrador:
             try:
                 cadena = prompt | llm | StrOutputParser()
                 st.session_state["texto_borrador"] = st.write_stream(respuesta_en_streaming(cadena, {
+
                     "tipo": tipo, "nombre": nombre, "dni": dni,
                     "domicilio": domicilio, "motivos": motivos,
                     "ficha": ficha.model_dump_json(), "documento": documento,
@@ -53,6 +55,9 @@ class PestanaBorrador:
                 st.info(detalle_error(e))
 
         # .get() devuelve "" si la clave no existe
+                st.info(f"Detalle: {e}")
+
+        # .get() devuelve "" si la clave no existe, así no hace falta crearla antes
         texto = st.session_state.get("texto_borrador", "")
 
         # Si ya había un borrador, se enseña sin volver a generarlo
@@ -61,4 +66,5 @@ class PestanaBorrador:
 
         # Botón para descargarlo (mejora M2)
         if texto:
+            st.download_button("Descargar borrador", texto, "borrador.txt")
             st.download_button("Descargar borrador", texto, "borrador.txt")

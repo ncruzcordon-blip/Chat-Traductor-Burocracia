@@ -83,7 +83,6 @@ with st.sidebar:
         index=1
     )
 
-
     if st.button("🔄 Analizar otra notificación", use_container_width=True):
         st.session_state.clear()
         st.rerun()
@@ -91,10 +90,11 @@ with st.sidebar:
 
 def obtener_modelo(proveedor: str, modelo: str, temp: float):
     variable = VARIABLES_CLAVE[proveedor]
+    
     clave = os.getenv(variable, "").strip()
     if not clave:
         raise ClaveAusente(f"Falta la variable de entorno {variable} para usar {proveedor}.")
-
+    
     if proveedor == "OpenAI":
         return ChatOpenAI(model=modelo, temperature=temp, api_key=clave)
 
@@ -173,7 +173,6 @@ if st.session_state.ficha is None:
             st.info(detalle_error(e))
             st.stop()
 
-        # st.rerun() fuera del try
         st.rerun()
 
     st.stop()
@@ -192,6 +191,7 @@ except Exception as e:
     modelo_actual = None
     st.error("El proveedor seleccionado no está disponible.")
     st.info(detalle_error(e))
+
 
 tab1, tab2, tab3, tab4 = st.tabs([
     "📋 Ficha",
@@ -224,3 +224,4 @@ with tab4:
         st.session_state.ficha,
         modelo_actual
     )
+
