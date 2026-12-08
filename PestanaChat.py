@@ -6,6 +6,7 @@ from langchain_core.output_parsers import StrOutputParser
 from ErroresLLM import detalle_error, respuesta_en_streaming
 
 
+
 class PestanaChat:
 
     def mostrar(self, documento, ficha, llm):
@@ -49,6 +50,7 @@ class PestanaChat:
             cadena = prompt | llm | StrOutputParser()
             with st.chat_message("assistant"):
                 respuesta = st.write_stream(respuesta_en_streaming(cadena, {
+
                     "documento": documento,
                     "ficha": ficha.model_dump_json(),
                     "historial": st.session_state.historial,
@@ -60,6 +62,6 @@ class PestanaChat:
             st.session_state.historial.append(HumanMessage(content=pregunta))
             st.session_state.historial.append(AIMessage(content=respuesta))
 
-        except Exception as error:
-            st.error("No se ha podido responder a la pregunta.")
-            st.info(detalle_error(error))
+        except Exception as e:
+            st.error("No se ha podido responder.")
+            st.info(f"Detalle: {e}")
