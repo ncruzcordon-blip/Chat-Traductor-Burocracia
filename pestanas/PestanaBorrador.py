@@ -67,4 +67,3 @@ class PestanaBorrador:
         # Botón para descargarlo (mejora M2)
         if texto:
             st.download_button("Descargar borrador", texto, "borrador.txt")
-            st.download_button("Descargar borrador", texto, "borrador.txt")
